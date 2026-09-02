@@ -31,6 +31,30 @@ terminal window running while you watch.
 | `--port`, `-p` | `8080` | Port to listen on. Use another one if 8080 is taken. |
 | `--name`, `-n` | folder name | Group/channel name shown in the TV app. |
 | `--host` | auto-detected LAN IP | Override the address written into the playlist. |
+| `--base`, `-b` | — | Public URL prefix where the files are already hosted. |
+| `--write`, `-w` | — | Write the playlist to a file and exit, serving nothing. |
+
+## Hosting the files elsewhere (laptop off)
+
+If the videos live on object storage, a VPS, or a NAS instead of your laptop,
+you don't need the server at all — just a playlist pointing at them:
+
+```bash
+node tools/tv-playlist.js "/path/to/local/copy" \
+  --base "https://pub-xxxx.r2.dev/the-manipulated" \
+  --name "The Manipulated" \
+  --write playlist.m3u
+```
+
+It scans the local copy for names and ordering, writes `playlist.m3u` with
+`--base` URLs, and lists the files to upload. Upload them keeping the same
+names and folder layout, upload `playlist.m3u` alongside them, then give the
+TV app the playlist's URL.
+
+Whatever you host on must support **HTTP Range requests** (object storage and
+any normal web server do) or seeking will break. Google Drive and Dropbox
+share links do *not* work here — they redirect to HTML interstitials that a
+player can't read.
 
 ## Notes
 

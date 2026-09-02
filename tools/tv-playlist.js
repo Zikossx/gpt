@@ -40,12 +40,14 @@ const MIME = {
 };
 
 function parseArgs(argv) {
-  const opts = { dir: null, port: 8080, name: null, host: null };
+  const opts = { dir: null, port: 8080, name: null, host: null, base: null, write: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--port' || a === '-p') opts.port = Number(argv[++i]);
     else if (a === '--name' || a === '-n') opts.name = argv[++i];
     else if (a === '--host') opts.host = argv[++i];
+    else if (a === '--base' || a === '-b') opts.base = argv[++i].replace(/\/+$/, '');
+    else if (a === '--write' || a === '-w') opts.write = argv[++i];
     else if (a === '--help' || a === '-h') opts.help = true;
     else if (!opts.dir) opts.dir = a;
   }
@@ -122,12 +124,12 @@ function encodePath(relPath) {
   return relPath.split(path.sep).map(encodeURIComponent).join('/');
 }
 
-function buildM3U(files, base, groupName) {
+function buildM3U(files, base, groupName, prefix = '/media') {
   const lines = ['#EXTM3U'];
   for (const file of files) {
     const title = label(file);
     lines.push(`#EXTINF:-1 tvg-name="${title}" group-title="${groupName}",${title}`);
-    lines.push(`${base}/media/${encodePath(file)}`);
+    lines.push(`${base}${prefix}/${encodePath(file)}`);
   }
   return lines.join('\n') + '\n';
 }
@@ -183,7 +185,19 @@ function serveFile(req, res, filePath) {
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help || !opts.dir) {
-    console.log('Usage: node tools/tv-playlist.js "/path/to/folder" [--port 8080] [--name "Show Name"]');
+    console.log('Usage:');
+    console.log('  Serve over your LAN:');
+    console.log('    node tools/tv-playlist.js "/path/to/folder" [--port 8080] [--name "Show Name"]');
+    console.log('');
+    console.log('  Generate a playlist for files already hosted elsewhere (no server run):');
+    console.log('    node tools/tv-playlist.js "/path/to/folder" --base https://media.example.com --write playlist.m3u');
+    console.log('');
+    console.log('Options:');
+    console.log('  --port, -p   Port to listen on (default 8080)');
+    console.log('  --name, -n   Group name shown in the TV app (default: folder name)');
+    console.log('  --host       Override the auto-detected LAN IP');
+    console.log('  --base, -b   Public URL prefix where the files are hosted');
+    console.log('  --write, -w  Write the playlist to this file and exit (no server)');
     process.exit(opts.help ? 0 : 1);
   }
 
@@ -194,6 +208,32 @@ function main() {
   }
 
   const groupName = opts.name || path.basename(root);
+
+  // Offline mode: the files live on some other host (object storage, a VPS,
+  // a NAS), so just emit a playlist pointing at them and exit.
+  if (opts.write || opts.base) {
+    if (!opts.base) {
+      console.error('--write needs --base <url> so the playlist knows where the files are hosted.');
+      process.exit(1);
+    }
+    const files = sortEpisodes(collect(root));
+    if (!files.length) {
+      console.error(`No video files found under ${root}`);
+      process.exit(1);
+    }
+    const body = buildM3U(files, opts.base, groupName, '');
+    if (opts.write) {
+      fs.writeFileSync(opts.write, body);
+      console.log(`Wrote ${files.length} entrie(s) to ${path.resolve(opts.write)}`);
+      console.log('Upload these files to your host, keeping the same names and folder layout:');
+      for (const f of files) console.log(`  ${f}`);
+      console.log(`\nThen upload the playlist too, and give the TV app its URL.`);
+    } else {
+      process.stdout.write(body);
+    }
+    return;
+  }
+
   const host = opts.host || lanAddress();
   const base = `http://${host}:${opts.port}`;
 
